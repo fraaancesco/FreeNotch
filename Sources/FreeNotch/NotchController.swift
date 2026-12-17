@@ -61,7 +61,6 @@ final class NotchController {
     let costs = CostScanner()
     let timers = TimerStore()
     let todos = TodoStore()
-    let shortcuts = ShortcutsStore()
     let system = SystemMonitor()
 
     private let panel: NotchPanel
@@ -91,7 +90,6 @@ final class NotchController {
             .environmentObject(costs)
             .environmentObject(timers)
             .environmentObject(todos)
-            .environmentObject(shortcuts)
             .environmentObject(system)
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []

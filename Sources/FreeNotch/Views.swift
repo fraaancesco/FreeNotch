@@ -181,12 +181,12 @@ struct LiveActivityView: View {
         HStack {
             switch vm.live {
             case .timer:
-                Image(systemName: "timer").font(.system(size: 13, weight: .medium)).foregroundStyle(.orange)
+                Image(systemName: timers.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(timers.tint)
                 Spacer()
                 TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
                     Text(timers.display(at: ctx.date))
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(timers.tint)
                 }
             default:
                 ArtworkView(image: np.artwork, size: side, radius: 5)
