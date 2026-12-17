@@ -676,3 +676,20 @@ struct DailyBars: View {
         .accessibilityLabel("Daily spend over the last 30 days")
     }
 }
+
+#if DEBUG
+extension UsageManager {
+    func demo(claude: ProviderUsage, codex: ProviderUsage) {
+        self.claude = claude
+        self.codex = codex
+        lastAttempt = Date()
+    }
+}
+
+extension CostScanner {
+    func demo(_ s: CostSummary) {
+        summary = s
+        lastScan = Date()
+    }
+}
+#endif

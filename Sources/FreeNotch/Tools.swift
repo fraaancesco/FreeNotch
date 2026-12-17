@@ -585,3 +585,16 @@ struct TodosToolView: View {
         .padding(.horizontal, 8).padding(.vertical, 4)
     }
 }
+
+#if DEBUG
+extension TimerStore {
+    func demoPomodoro() {
+        mode = .pomodoro
+        phase = .focus
+        cycleCount = 2
+        todayCount = 5
+        stored = 18 * 60 + 42
+        start()
+    }
+}
+#endif

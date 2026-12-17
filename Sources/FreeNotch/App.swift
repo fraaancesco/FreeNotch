@@ -5,6 +5,17 @@ import ServiceManagement
 struct FreeNotchMain {
     @MainActor static func main() {
         let app = NSApplication.shared
+        #if DEBUG
+        // `FreeNotch --screenshots <dir>` renders every tab with demo data and quits.
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--screenshots"), i + 1 < args.count {
+            let shots = ScreenshotDelegate(dir: args[i + 1])
+            app.delegate = shots
+            app.setActivationPolicy(.accessory)
+            app.run()
+            return
+        }
+        #endif
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)

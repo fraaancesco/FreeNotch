@@ -164,3 +164,14 @@ final class NowPlaying: ObservableObject {
         return error == nil ? result : nil
     }
 }
+
+#if DEBUG
+extension NowPlaying {
+    func demo(_ info: TrackInfo, artwork: NSImage?) {
+        track = info
+        self.artwork = artwork
+        isPlaying = info.playing
+        stamp = Date()
+    }
+}
+#endif

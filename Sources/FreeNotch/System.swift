@@ -187,10 +187,12 @@ final class SystemMonitor: ObservableObject {
     private let sampler = SystemSampler()
     private let queue = DispatchQueue(label: "freenotch.system", qos: .utility)
     private var timer: Timer?
+    /// Screenshot mode: keep the demo values instead of sampling.
+    var frozen = false
 
     /// Samples only while the Home tab is visible.
     func start() {
-        guard timer == nil else { return }
+        guard timer == nil, !frozen else { return }
         sample()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.sample() }
@@ -385,3 +387,12 @@ struct SegmentBar: View {
         .animation(.easeOut(duration: 0.3), value: lit)
     }
 }
+
+#if DEBUG
+extension SystemMonitor {
+    func demo(_ s: SystemStats) {
+        frozen = true
+        stats = s
+    }
+}
+#endif

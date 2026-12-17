@@ -5,6 +5,8 @@ your music, a file shelf, Claude Code and Codex usage, a control panel, a Pomodo
 
 It's an alternative to NotchNook, written in Swift and SwiftUI, with no account, no tracking and no subscription.
 
+![FreeNotch Home tab](docs/screenshots/home.png)
+
 > macOS 14 Sonoma or later · Apple Silicon and Intel · works on Macs without a notch too (virtual notch)
 
 ## Install
@@ -27,27 +29,44 @@ cd FreeNotch
 The panel has four tabs.
 
 ### Home
+
+![Home: now playing and control panel](docs/screenshots/home.png)
+
 - **Now playing** for Music and Spotify: artwork, title, progress, play/pause, previous and next.
 - **Control panel**: buttons that open the terminal (iTerm, or Terminal), Activity Monitor, Finder and System Settings,
   plus htop-style meters for CPU, GPU, RAM, SSD space and battery, with chip, SSD and battery temperatures.
 
 ### Shelf
+
+![Shelf: files dropped on the notch](docs/screenshots/shelf.png)
+
 - Drag files onto the notch to keep them at hand; the panel opens straight on the shelf.
 - Drag them back out, double-click to open, right-click to show in Finder. The shelf keeps references, not copies,
   and survives restarts.
 
 ### Agents
+
+![Agents: Claude and Codex usage and estimated cost](docs/screenshots/agents.png)
+
 - **Usage limits** for Claude Code and Codex: 5-hour session and weekly windows, with reset countdowns.
 - **Estimated cost** for the last 30 days, per day and per model, computed from your local transcripts at API prices.
   On a subscription plan this is not what you pay; it shows what the same usage would cost on the API.
 
 ### Tools
+
+| Timer | Clipboard |
+|---|---|
+| ![Pomodoro timer](docs/screenshots/tools-timer.png) | ![Clipboard history](docs/screenshots/tools-clipboard.png) |
+
 - **Timer**: Pomodoro (25/5/15 with a cycle of four and a daily count), countdown with presets, and stopwatch.
   A running timer shows up next to the closed notch.
 - **Clipboard**: the last 20 texts you copied. Click to copy again, pin the ones you reuse, search.
 - **Notes** and **To-do**.
 
 ### Closed notch
+
+![Closed notch with music playing](docs/screenshots/closed.png)
+
 While music plays, the artwork and small equalizer bars sit next to the notch; while a timer runs, the countdown does.
 
 ## Permissions and privacy
@@ -92,7 +111,16 @@ Sources/FreeNotch/
   System.swift           CPU, GPU, RAM, disk, battery and temperature meters
   Tools.swift            timer and Pomodoro, notes, to-dos
   Clipboard.swift        clipboard history
+  Screenshots.swift      debug-only README screenshot renderer
 build.sh                 build, install, package
+```
+
+## Screenshots
+
+The images in `docs/screenshots` use demo data. A debug build regenerates them offscreen, with no Screen Recording permission:
+
+```bash
+swift build && .build/debug/FreeNotch --screenshots docs/screenshots
 ```
 
 ## Credits

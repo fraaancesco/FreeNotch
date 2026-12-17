@@ -208,3 +208,11 @@ struct ClipRow: View {
         .accessibilityLabel(label)
     }
 }
+
+#if DEBUG
+extension ClipboardStore {
+    func demo(_ entries: [(text: String, ago: TimeInterval, pinned: Bool)]) {
+        items = entries.map { ClipItem(text: $0.text, date: Date().addingTimeInterval(-$0.ago), pinned: $0.pinned) }
+    }
+}
+#endif
