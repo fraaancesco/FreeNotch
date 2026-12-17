@@ -36,15 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled",
                                      accessibilityDescription: "FreeNotch")
         let menu = NSMenu()
-        let login = NSMenuItem(title: "Apri al login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
+        let login = NSMenuItem(title: "Open at login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
-        let clear = NSMenuItem(title: "Svuota la mensola", action: #selector(clearShelf), keyEquivalent: "")
+        let clear = NSMenuItem(title: "Clear shelf", action: #selector(clearShelf), keyEquivalent: "")
         clear.target = self
         menu.addItem(clear)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Esci da FreeNotch",
+        menu.addItem(NSMenuItem(title: "Quit FreeNotch",
                                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = menu
         statusItem = item

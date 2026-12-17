@@ -51,7 +51,7 @@ struct ShelfView: View {
                 VStack(spacing: 6) {
                     Image(systemName: "tray.and.arrow.down")
                         .font(.system(size: 22))
-                    Text("Trascina qui i file")
+                    Text("Drop files here")
                         .font(.system(size: 11))
                 }
                 .foregroundStyle(Color.white.opacity(0.55))
@@ -78,7 +78,7 @@ struct ShelfView: View {
         }
         .contextMenu {
             if !shelf.items.isEmpty {
-                Button("Svuota la mensola") { shelf.clear() }
+                Button("Clear shelf") { shelf.clear() }
             }
         }
     }
@@ -107,15 +107,15 @@ struct ShelfItemView: View {
                     .foregroundStyle(Color.white.opacity(0.7), Color.black.opacity(0.6))
             }
             .buttonStyle(.plain)
-            .help("Togli dalla mensola")
+            .help("Remove from shelf")
         }
         .contentShape(Rectangle())
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
         .contextMenu {
-            Button("Apri") { NSWorkspace.shared.open(url) }
-            Button("Mostra nel Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-            Button("Togli dalla mensola") { shelf.remove(url) }
+            Button("Open") { NSWorkspace.shared.open(url) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            Button("Remove from shelf") { shelf.remove(url) }
         }
         .help(url.path)
     }

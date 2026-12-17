@@ -21,6 +21,6 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>FreeNotch legge il brano in riproduzione e controlla Musica e Spotify.</string>
+    <string>FreeNotch reads the current track and controls Music and Spotify.</string>
 </dict>
 </plist>

@@ -252,22 +252,22 @@ struct NowPlayingView: View {
                 .scaleEffect(np.isPlaying ? 1 : 0.94)
                 .animation(.spring(response: 0.35), value: np.isPlaying)
                 .onTapGesture { np.openPlayer() }
-                .help("Apri il player")
+                .help("Open player")
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(np.track?.title ?? "Niente in riproduzione")
+                Text(np.track?.title ?? "Nothing playing")
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
-                Text(np.track?.artist ?? "Avvia Musica o Spotify")
+                Text(np.track?.artist ?? "Start Music or Spotify")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 ProgressBar()
                 HStack(spacing: 26) {
-                    control("backward.fill", size: 15, label: "Brano precedente") { np.send("previous track") }
+                    control("backward.fill", size: 15, label: "Previous track") { np.send("previous track") }
                     control(np.isPlaying ? "pause.fill" : "play.fill", size: 22,
-                            label: np.isPlaying ? "Pausa" : "Riproduci") { np.send("playpause") }
-                    control("forward.fill", size: 15, label: "Brano successivo") { np.send("next track") }
+                            label: np.isPlaying ? "Pause" : "Play") { np.send("playpause") }
+                    control("forward.fill", size: 15, label: "Next track") { np.send("next track") }
                 }
                 .frame(maxWidth: .infinity)
                 .disabled(np.track == nil)

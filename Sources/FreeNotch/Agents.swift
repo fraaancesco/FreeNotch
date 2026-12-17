@@ -108,9 +108,9 @@ final class UsageManager: ObservableObject {
 enum UsageFetcher {
     static func fetchClaude() async -> FetchResult {
         guard let credentials = readClaudeCredentials() else {
-            return .disconnected("Apri Claude Code nel terminale ed esegui l'accesso.")
+            return .disconnected("Open Claude Code in a terminal and sign in.")
         }
-        guard let url = URL(string: "https://api.anthropic.com/api/oauth/usage") else { return .failed("URL non valido") }
+        guard let url = URL(string: "https://api.anthropic.com/api/oauth/usage") else { return .failed("Invalid URL") }
         let (code, obj) = await get(url, headers: [
             "Authorization": "Bearer \(credentials.token)",
             "anthropic-beta": "oauth-2025-04-20",
@@ -125,14 +125,14 @@ enum UsageFetcher {
             windows.append(UsageWindow(id: key, label: label, percent: min(max(pct, 0), 100),
                                        resetsAt: AgentDates.parse(w["resets_at"])))
         }
-        append("five_hour", "Sessione (5 ore)")
-        append("seven_day", "Settimana")
-        append("seven_day_opus", "Settimana · Opus")
-        append("seven_day_sonnet", "Settimana · Sonnet")
+        append("five_hour", "Session (5 h)")
+        append("seven_day", "Weekly")
+        append("seven_day_opus", "Weekly · Opus")
+        append("seven_day_sonnet", "Weekly · Sonnet")
         if let limits = obj["limits"] as? [[String: Any]] {
             for (i, limit) in limits.enumerated() where (limit["kind"] as? String) == "weekly_scoped" {
                 let scope = (limit["scope"] as? [String: Any])?["model"] as? [String: Any]
-                let label = "Settimana · " + ((scope?["display_name"] as? String) ?? "modello")
+                let label = "Weekly · " + ((scope?["display_name"] as? String) ?? "model")
                 guard !windows.contains(where: { $0.label == label }) else { continue }
                 let pct = AgentDates.number(limit["percent"] ?? limit["utilization"]) ?? 0
                 windows.append(UsageWindow(id: "limit-\(i)", label: label, percent: min(max(pct, 0), 100),
@@ -146,16 +146,16 @@ enum UsageFetcher {
         let path = NSHomeDirectory() + "/.codex/auth.json"
         guard let data = FileManager.default.contents(atPath: path),
               let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-            return .disconnected("Installa Codex ed esegui codex login nel terminale.")
+            return .disconnected("Install Codex and run codex login in a terminal.")
         }
         let tokens = (obj["tokens"] as? [String: Any]) ?? obj
         guard let token = tokens["access_token"] as? String, !token.isEmpty else {
-            return .disconnected("Esegui codex login con il tuo account ChatGPT.")
+            return .disconnected("Run codex login with your ChatGPT account.")
         }
         if let exp = jwtExpiry(token), exp < Date() {
-            return .failed("Token scaduto: apri Codex una volta per rinnovarlo.")
+            return .failed("Token expired: open Codex once to renew it.")
         }
-        guard let url = URL(string: "https://chatgpt.com/backend-api/wham/usage") else { return .failed("URL non valido") }
+        guard let url = URL(string: "https://chatgpt.com/backend-api/wham/usage") else { return .failed("Invalid URL") }
         var headers = ["Authorization": "Bearer \(token)", "User-Agent": "codex-cli"]
         if let account = (tokens["account_id"] as? String) ?? (obj["account_id"] as? String) {
             headers["ChatGPT-Account-Id"] = account
@@ -174,17 +174,17 @@ enum UsageFetcher {
             }
             windows.append(UsageWindow(id: key, label: label, percent: min(max(pct, 0), 100), resetsAt: resets))
         }
-        append("primary_window", "Sessione (5 ore)")
-        append("secondary_window", "Settimana")
+        append("primary_window", "Session (5 h)")
+        append("secondary_window", "Weekly")
         return .ok(windows, plan: response["plan_type"] as? String)
     }
 
     private static func failure(_ code: Int, app: String) -> FetchResult {
         switch code {
-        case -1: return .failed("Rete non raggiungibile.")
-        case 401, 403: return .failed("Token rifiutato: apri \(app) per rinnovarlo.")
-        case 429: return .failed("Troppe richieste, riprovo più tardi.")
-        default: return .failed("Errore del server (HTTP \(code)).")
+        case -1: return .failed("Network unreachable.")
+        case 401, 403: return .failed("Token rejected: open \(app) to renew it.")
+        case 429: return .failed("Too many requests, will retry later.")
+        default: return .failed("Server error (HTTP \(code)).")
         }
     }
 
@@ -530,7 +530,7 @@ struct ProviderCard: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)
-                        .help("Dati non aggiornati: \(message)")
+                        .help("Data may be out of date: \(message)")
                 }
                 if usage.status == .loading {
                     ProgressView().controlSize(.mini)
@@ -541,8 +541,8 @@ struct ProviderCard: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.white.opacity(0.55))
-                    .help("Aggiorna")
-                    .accessibilityLabel("Aggiorna l'utilizzo di \(name)")
+                    .help("Refresh")
+                    .accessibilityLabel("Refresh \(name) usage")
                 }
             }
             content
@@ -556,14 +556,14 @@ struct ProviderCard: View {
         switch usage.status {
         case let .disconnected(message):
             VStack(alignment: .leading, spacing: 2) {
-                Text("Non collegato").font(.system(size: 11, weight: .medium))
+                Text("Not connected").font(.system(size: 11, weight: .medium))
                 Text(message).font(.system(size: 10)).foregroundStyle(.secondary)
             }
         case let .failed(message) where usage.windows.isEmpty:
             Text(message).font(.system(size: 10)).foregroundStyle(.orange)
         default:
             if usage.windows.isEmpty {
-                Text(usage.status == .ok ? "Nessun limite attivo" : "Caricamento…")
+                Text(usage.status == .ok ? "No active limits" : "Loading…")
                     .font(.system(size: 10)).foregroundStyle(.secondary)
             } else {
                 TimelineView(.everyMinute) { _ in
@@ -600,7 +600,7 @@ struct UsageRow: View {
                 .frame(width: 62, alignment: .trailing)
         }
         .font(.system(size: 10))
-        .help(reset.map { "Si azzera tra \($0)" } ?? "")
+        .help(reset.map { "Resets in \($0)" } ?? "")
     }
 
     private var color: Color {
@@ -624,13 +624,13 @@ struct CostCard: View {
         let s = costs.summary
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Costo stimato · 30 giorni").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("Estimated cost · 30 days").font(.system(size: 11)).foregroundStyle(.secondary)
                 Spacer()
                 if costs.scanning { ProgressView().controlSize(.mini) }
             }
             if s.hasData {
                 Text(usd(s.last30)).font(.system(size: 22, weight: .semibold).monospacedDigit())
-                Text("Oggi \(usd(s.today)) · 7 giorni \(usd(s.last7))")
+                Text("Today \(usd(s.today)) · 7 days \(usd(s.last7))")
                     .font(.system(size: 10).monospacedDigit())
                     .foregroundStyle(.secondary)
                 DailyBars(values: s.daily).frame(height: 30)
@@ -638,14 +638,14 @@ struct CostCard: View {
                     HStack {
                         Text(m.id).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Text(m.usd.map(usd) ?? "prezzo n/d").monospacedDigit()
+                        Text(m.usd.map(usd) ?? "no price").monospacedDigit()
                     }
                     .font(.system(size: 10))
                     .foregroundStyle(Color.white.opacity(0.75))
                 }
             } else if !costs.scanning {
                 Spacer()
-                Text("Nessuna sessione di Claude Code o Codex negli ultimi 30 giorni.")
+                Text("No Claude Code or Codex sessions in the last 30 days.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -655,7 +655,7 @@ struct CostCard: View {
         .padding(10)
         .frame(maxHeight: .infinity, alignment: .top)
         .card()
-        .help("Stima ai prezzi API, calcolata dalle trascrizioni locali (~/.claude/projects, ~/.codex/sessions). Con un abbonamento non corrisponde a quello che paghi.")
+        .help("Estimated at API prices from local transcripts (~/.claude/projects, ~/.codex/sessions). On a subscription this is not what you pay.")
     }
 
     private func usd(_ value: Double) -> String {
@@ -678,6 +678,6 @@ struct DailyBars: View {
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
         }
-        .accessibilityLabel("Spesa giornaliera degli ultimi 30 giorni")
+        .accessibilityLabel("Daily spend over the last 30 days")
     }
 }

@@ -210,9 +210,9 @@ struct ControlPanelView: View {
 
     private let launchers: [(title: String, symbol: String, ids: [String])] = [
         ("term", "apple.terminal", ["com.googlecode.iterm2", "com.apple.Terminal"]),
-        ("attività", "chart.bar.xaxis", ["com.apple.ActivityMonitor"]),
-        ("file", "folder", ["com.apple.finder"]),
-        ("sistema", "gearshape", ["com.apple.systempreferences"]),
+        ("activity", "chart.bar.xaxis", ["com.apple.ActivityMonitor"]),
+        ("files", "folder", ["com.apple.finder"]),
+        ("system", "gearshape", ["com.apple.systempreferences"]),
     ]
 
     var body: some View {
@@ -224,15 +224,15 @@ struct ControlPanelView: View {
                 }
             }
             VStack(spacing: 5) {
-                MeterRow(symbol: "cpu", label: "CPU", value: s.cpu, temp: s.socTemp, tempHelp: "Temperatura del chip")
+                MeterRow(symbol: "cpu", label: "CPU", value: s.cpu, temp: s.socTemp, tempHelp: "Chip temperature")
                 MeterRow(symbol: "display", label: "GPU", value: s.gpu)
                 MeterRow(symbol: "memorychip", label: "RAM", value: s.ram)
                 MeterRow(symbol: "internaldrive", label: "SSD", value: s.disk, temp: s.ssdTemp,
-                         tempHelp: "Temperatura dell'SSD")
-                    .help("Spazio occupato sul disco")
+                         tempHelp: "SSD temperature")
+                    .help("Disk space used")
                 MeterRow(symbol: batterySymbol(s), label: "BAT", value: s.batteryLevel, temp: s.batteryTemp,
-                         tempHelp: "Temperatura della batteria", battery: true, charging: s.charging)
-                    .help(s.charging ? "In carica" : "Livello della batteria")
+                         tempHelp: "Battery temperature", battery: true, charging: s.charging)
+                    .help(s.charging ? "Charging" : "Battery level")
             }
             Spacer(minLength: 0)
         }
@@ -277,8 +277,8 @@ struct GlyphLauncher: View {
         }
         .buttonStyle(GlyphButtonStyle())
         .disabled(url == nil)
-        .help(url.map { "Apri \($0.deletingPathExtension().lastPathComponent)" } ?? "App non trovata")
-        .accessibilityLabel(url.map { "Apri \($0.deletingPathExtension().lastPathComponent)" } ?? title)
+        .help(url.map { "Open \($0.deletingPathExtension().lastPathComponent)" } ?? "App not found")
+        .accessibilityLabel(url.map { "Open \($0.deletingPathExtension().lastPathComponent)" } ?? title)
     }
 }
 
@@ -330,8 +330,8 @@ struct MeterRow: View {
         .foregroundStyle(Color.white.opacity(0.9))
         .frame(height: 14)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label) \(value.map { "\(Int($0.rounded())) per cento" } ?? "non disponibile")"
-                            + (temp.map { ", \(Int($0.rounded())) gradi" } ?? ""))
+        .accessibilityLabel("\(label) \(value.map { "\(Int($0.rounded())) percent" } ?? "unavailable")"
+                            + (temp.map { ", \(Int($0.rounded())) degrees" } ?? ""))
     }
 
     private var barColor: Color {

@@ -9,9 +9,9 @@ enum NotchTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .home: return "Home"
-        case .shelf: return "Mensola"
-        case .agents: return "Agenti"
-        case .tools: return "Strumenti"
+        case .shelf: return "Shelf"
+        case .agents: return "Agents"
+        case .tools: return "Tools"
         }
     }
 

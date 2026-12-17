@@ -166,9 +166,9 @@ enum ToolPane: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .timer: return "Timer"
-        case .notes: return "Note"
-        case .todos: return "Da fare"
-        case .shortcuts: return "Comandi"
+        case .notes: return "Notes"
+        case .todos: return "To-do"
+        case .shortcuts: return "Shortcuts"
         }
     }
 
@@ -228,9 +228,9 @@ struct TimerToolView: View {
     var body: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
-                Picker("Modalità", selection: $timers.mode) {
+                Picker("Mode", selection: $timers.mode) {
                     Text("Timer").tag(TimerStore.Mode.countdown)
-                    Text("Cronometro").tag(TimerStore.Mode.stopwatch)
+                    Text("Stopwatch").tag(TimerStore.Mode.stopwatch)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -240,9 +240,9 @@ struct TimerToolView: View {
                         .font(.system(size: 44, weight: .light).monospacedDigit())
                 }
                 HStack(spacing: 8) {
-                    Button(timers.isRunning ? "Pausa" : "Avvia") { timers.toggle() }
+                    Button(timers.isRunning ? "Pause" : "Start") { timers.toggle() }
                         .buttonStyle(NotchButtonStyle(prominent: true))
-                    Button("Azzera") { timers.reset() }
+                    Button("Reset") { timers.reset() }
                         .buttonStyle(NotchButtonStyle())
                 }
             }
@@ -273,7 +273,7 @@ struct NotesToolView: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
             if text.isEmpty {
-                Text("Scrivi una nota…")
+                Text("Write a note…")
                     .font(.system(size: 12))
                     .foregroundStyle(Color.white.opacity(0.35))
                     .padding(.leading, 11).padding(.top, 6)
@@ -291,12 +291,12 @@ struct TodosToolView: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                TextField("Nuova attività", text: $draft)
+                TextField("New task", text: $draft)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                     .onSubmit { todos.add(draft); draft = "" }
                 if todos.items.contains(where: \.done) {
-                    Button("Togli completate") { todos.clearDone() }
+                    Button("Clear completed") { todos.clearDone() }
                         .buttonStyle(NotchButtonStyle())
                 }
             }
@@ -304,7 +304,7 @@ struct TodosToolView: View {
             .card()
 
             if todos.items.isEmpty {
-                Text("Nessuna attività. Scrivila sopra e premi Invio.")
+                Text("No tasks. Type one above and press Return.")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -326,7 +326,7 @@ struct TodosToolView: View {
                     .foregroundStyle(Color.white.opacity(item.done ? 0.5 : 0.85))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.done ? "Segna da fare" : "Segna completata")
+            .accessibilityLabel(item.done ? "Mark as to-do" : "Mark as done")
             Text(item.text)
                 .font(.system(size: 12))
                 .strikethrough(item.done)
@@ -338,7 +338,7 @@ struct TodosToolView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Color.white.opacity(0.35))
-            .accessibilityLabel("Elimina attività")
+            .accessibilityLabel("Delete task")
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
     }
@@ -354,8 +354,8 @@ struct ShortcutsToolView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if shortcuts.names.isEmpty {
                 VStack(spacing: 8) {
-                    Text("Nessun comando rapido.").font(.system(size: 12))
-                    Button("Apri Comandi rapidi") {
+                    Text("No shortcuts yet.").font(.system(size: 12))
+                    Button("Open Shortcuts") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app"))
                     }
                     .buttonStyle(NotchButtonStyle())
