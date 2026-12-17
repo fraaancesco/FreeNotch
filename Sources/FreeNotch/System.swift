@@ -217,13 +217,14 @@ struct ControlPanelView: View {
 
     var body: some View {
         let s = system.stats
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             HStack(spacing: 6) {
                 ForEach(launchers, id: \.title) {
                     GlyphLauncher(title: $0.title, symbol: $0.symbol, bundleIDs: $0.ids)
                 }
             }
-            VStack(spacing: 5) {
+            // Rows share the remaining height evenly, so the card has no empty bottom.
+            VStack(spacing: 0) {
                 MeterRow(symbol: "cpu", label: "CPU", value: s.cpu, temp: s.socTemp, tempHelp: "Chip temperature")
                 MeterRow(symbol: "display", label: "GPU", value: s.gpu)
                 MeterRow(symbol: "memorychip", label: "RAM", value: s.ram)
@@ -234,10 +235,10 @@ struct ControlPanelView: View {
                          tempHelp: "Battery temperature", battery: true, charging: s.charging)
                     .help(s.charging ? "Charging" : "Battery level")
             }
-            Spacer(minLength: 0)
+            .frame(maxHeight: .infinity)
         }
         .padding(10)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxHeight: .infinity)
         .card()
         .onAppear { system.start() }
         .onDisappear { system.stop() }
@@ -326,9 +327,9 @@ struct MeterRow: View {
             .frame(width: 34, alignment: .trailing)
             .help(tempHelp)
         }
-        .font(.system(size: 10, design: .monospaced))
+        .font(.system(size: 11, design: .monospaced))
         .foregroundStyle(Color.white.opacity(0.9))
-        .frame(height: 14)
+        .frame(maxHeight: .infinity)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label) \(value.map { "\(Int($0.rounded())) percent" } ?? "unavailable")"
                             + (temp.map { ", \(Int($0.rounded())) degrees" } ?? ""))
@@ -363,7 +364,7 @@ struct SegmentBar: View {
                     .fill(i < lit ? color : Color.white.opacity(0.1))
             }
         }
-        .frame(height: 8)
+        .frame(height: 10)
         .animation(.easeOut(duration: 0.3), value: lit)
     }
 }
