@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import IOKit
+import IOKit.ps
 import SwiftUI
 
 // MARK: - Sampling
@@ -13,6 +14,8 @@ struct SystemStats: Equatable {
     var socTemp: Double?
     var ssdTemp: Double?
     var batteryTemp: Double?
+    var batteryLevel: Double?
+    var charging = false
 }
 
 /// Reads CPU, GPU, memory, disk and temperatures. Runs on its own queue, never on the main thread.
@@ -30,7 +33,22 @@ final class SystemSampler: @unchecked Sendable {
         s.socTemp = temps.soc
         s.ssdTemp = temps.ssd
         s.batteryTemp = temps.battery
+        (s.batteryLevel, s.charging) = battery()
         return s
+    }
+
+    private func battery() -> (Double?, Bool) {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef] else { return (nil, false) }
+        for source in list {
+            guard let d = IOPSGetPowerSourceDescription(info, source)?.takeUnretainedValue() as? [String: Any],
+                  (d[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType,
+                  let cur = d[kIOPSCurrentCapacityKey] as? Int,
+                  let maxCap = d[kIOPSMaxCapacityKey] as? Int, maxCap > 0 else { continue }
+            let onAC = (d[kIOPSPowerSourceStateKey] as? String) == kIOPSACPowerValue
+            return (Double(cur) / Double(maxCap) * 100, onAC && ((d[kIOPSIsChargingKey] as? Bool) ?? false))
+        }
+        return (nil, false)
     }
 
     private func cpu() -> Double? {
@@ -186,37 +204,36 @@ final class SystemMonitor: ObservableObject {
 
 // MARK: - Views
 
+/// Terminal-style control panel: monochrome glyph launchers and segmented meters.
 struct ControlPanelView: View {
     @EnvironmentObject var system: SystemMonitor
 
-    private var launchers: [(title: String, ids: [String])] {
-        [
-            ("Terminale", ["com.googlecode.iterm2", "com.apple.Terminal"]),
-            ("Attività", ["com.apple.ActivityMonitor"]),
-            ("Finder", ["com.apple.finder"]),
-            ("Impostazioni", ["com.apple.systempreferences"]),
-        ]
-    }
+    private let launchers: [(title: String, symbol: String, ids: [String])] = [
+        ("term", "apple.terminal", ["com.googlecode.iterm2", "com.apple.Terminal"]),
+        ("attività", "chart.bar.xaxis", ["com.apple.ActivityMonitor"]),
+        ("file", "folder", ["com.apple.finder"]),
+        ("sistema", "gearshape", ["com.apple.systempreferences"]),
+    ]
 
     var body: some View {
         let s = system.stats
-        VStack(spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(launchers, id: \.title) { AppLauncherButton(title: $0.title, bundleIDs: $0.ids) }
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(launchers, id: \.title) {
+                    GlyphLauncher(title: $0.title, symbol: $0.symbol, bundleIDs: $0.ids)
+                }
             }
-            Divider().overlay(Color.white.opacity(0.1))
-            HStack(spacing: 0) {
-                StatGauge(label: "CPU", value: s.cpu, text: percent(s.cpu))
-                StatGauge(label: "GPU", value: s.gpu, text: percent(s.gpu))
-                StatGauge(label: "RAM", value: s.ram, text: percent(s.ram))
-                StatGauge(label: "Disco", value: s.disk, text: percent(s.disk))
-                StatGauge(label: "Temp", value: s.socTemp.map { min(100, $0) },
-                          text: celsius(s.socTemp), warn: 80, critical: 95)
-                    .help("Temperatura del chip")
+            VStack(spacing: 5) {
+                MeterRow(symbol: "cpu", label: "CPU", value: s.cpu, temp: s.socTemp, tempHelp: "Temperatura del chip")
+                MeterRow(symbol: "display", label: "GPU", value: s.gpu)
+                MeterRow(symbol: "memorychip", label: "RAM", value: s.ram)
+                MeterRow(symbol: "internaldrive", label: "SSD", value: s.disk, temp: s.ssdTemp,
+                         tempHelp: "Temperatura dell'SSD")
+                    .help("Spazio occupato sul disco")
+                MeterRow(symbol: batterySymbol(s), label: "BAT", value: s.batteryLevel, temp: s.batteryTemp,
+                         tempHelp: "Temperatura della batteria", battery: true, charging: s.charging)
+                    .help(s.charging ? "In carica" : "Livello della batteria")
             }
-            Text("SSD \(celsius(s.ssdTemp)) · Batteria \(celsius(s.batteryTemp))")
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(.secondary)
             Spacer(minLength: 0)
         }
         .padding(10)
@@ -226,17 +243,17 @@ struct ControlPanelView: View {
         .onDisappear { system.stop() }
     }
 
-    private func percent(_ v: Double?) -> String {
-        v.map { ($0 / 100).formatted(.percent.precision(.fractionLength(0))) } ?? "–"
-    }
-
-    private func celsius(_ v: Double?) -> String {
-        v.map { "\(Int($0.rounded()))°" } ?? "–"
+    private func batterySymbol(_ s: SystemStats) -> String {
+        if s.charging { return "battery.100percent.bolt" }
+        let l = s.batteryLevel ?? 100
+        return l > 85 ? "battery.100percent" : l > 60 ? "battery.75percent" : l > 35 ? "battery.50percent"
+             : l > 12 ? "battery.25percent" : "battery.0percent"
     }
 }
 
-struct AppLauncherButton: View {
+struct GlyphLauncher: View {
     let title: String
+    let symbol: String
     let bundleIDs: [String]
 
     private var appURL: URL? {
@@ -250,69 +267,103 @@ struct AppLauncherButton: View {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
         } label: {
             VStack(spacing: 3) {
-                if let url {
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                        .resizable().frame(width: 30, height: 30)
-                } else {
-                    Image(systemName: "app.dashed").font(.system(size: 22)).frame(width: 30, height: 30)
-                }
-                Text(title).font(.system(size: 9)).lineLimit(1)
-                    .foregroundStyle(Color.white.opacity(0.75))
+                Image(systemName: symbol).font(.system(size: 14, weight: .regular))
+                    .frame(height: 18)
+                Text(title).font(.system(size: 9, design: .monospaced)).lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .frame(height: 40)
             .contentShape(Rectangle())
         }
-        .buttonStyle(LauncherButtonStyle())
+        .buttonStyle(GlyphButtonStyle())
         .disabled(url == nil)
         .help(url.map { "Apri \($0.deletingPathExtension().lastPathComponent)" } ?? "App non trovata")
-        .accessibilityLabel("Apri \(title)")
+        .accessibilityLabel(url.map { "Apri \($0.deletingPathExtension().lastPathComponent)" } ?? title)
     }
 }
 
-struct LauncherButtonStyle: ButtonStyle {
+struct GlyphButtonStyle: ButtonStyle {
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.white.opacity(configuration.isPressed ? 0.16 : (hovering ? 0.08 : 0))))
+            .foregroundStyle(Color.white.opacity(hovering ? 1 : 0.75))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.white.opacity(configuration.isPressed ? 0.16 : (hovering ? 0.1 : 0.04))))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
             .onHover { hovering = $0 }
     }
 }
 
-struct StatGauge: View {
+/// One htop-style line: glyph, label, segmented bar, percentage and an optional temperature.
+struct MeterRow: View {
+    let symbol: String
     let label: String
     let value: Double?
-    let text: String
-    var warn: Double = 75
-    var critical: Double = 90
+    var temp: Double? = nil
+    var tempHelp = ""
+    var battery = false
+    var charging = false
 
     var body: some View {
-        VStack(spacing: 4) {
-            ZStack {
-                Circle().stroke(Color.white.opacity(0.12), lineWidth: 4)
-                Circle()
-                    .trim(from: 0, to: (value ?? 0) / 100)
-                    .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.easeOut(duration: 0.4), value: value)
-                Text(text)
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    .minimumScaleFactor(0.7)
-                    .lineLimit(1)
-                    .padding(.horizontal, 4)
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(charging ? Color.green : Color.white.opacity(0.7))
+                .frame(width: 18)
+            Text(label).frame(width: 26, alignment: .leading).foregroundStyle(Color.white.opacity(0.6))
+            SegmentBar(value: value, color: barColor)
+            Text(value.map { "\(Int($0.rounded()))%" } ?? "–")
+                .frame(width: 32, alignment: .trailing)
+            HStack(spacing: 2) {
+                if let temp {
+                    Image(systemName: "thermometer.medium").font(.system(size: 8))
+                    Text("\(Int(temp.rounded()))°")
+                }
             }
-            .frame(width: 42, height: 42)
-            Text(label).font(.system(size: 9)).foregroundStyle(.secondary)
+            .foregroundStyle(tempColor)
+            .frame(width: 34, alignment: .trailing)
+            .help(tempHelp)
         }
-        .frame(maxWidth: .infinity)
+        .font(.system(size: 10, design: .monospaced))
+        .foregroundStyle(Color.white.opacity(0.9))
+        .frame(height: 14)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label) \(text)")
+        .accessibilityLabel("\(label) \(value.map { "\(Int($0.rounded())) per cento" } ?? "non disponibile")"
+                            + (temp.map { ", \(Int($0.rounded())) gradi" } ?? ""))
     }
 
-    private var color: Color {
+    private var barColor: Color {
         guard let value else { return .clear }
-        return value >= critical ? .red : value >= warn ? .orange : Color.white.opacity(0.9)
+        if battery {
+            if charging { return .green }
+            return value <= 10 ? .red : value <= 20 ? .orange : Color.white.opacity(0.85)
+        }
+        return value >= 90 ? .red : value >= 75 ? .orange : Color.white.opacity(0.85)
+    }
+
+    private var tempColor: Color {
+        guard let temp else { return .secondary }
+        let (warn, critical): (Double, Double) = battery ? (40, 45) : label == "SSD" ? (60, 70) : (80, 95)
+        return temp >= critical ? .red : temp >= warn ? .orange : Color.white.opacity(0.5)
+    }
+}
+
+struct SegmentBar: View {
+    let value: Double?
+    let color: Color
+    private let segments = 20
+
+    var body: some View {
+        let lit = Int(((value ?? 0) / 100 * Double(segments)).rounded())
+        HStack(spacing: 1.5) {
+            ForEach(0..<segments, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(i < lit ? color : Color.white.opacity(0.1))
+            }
+        }
+        .frame(height: 8)
+        .animation(.easeOut(duration: 0.3), value: lit)
     }
 }
