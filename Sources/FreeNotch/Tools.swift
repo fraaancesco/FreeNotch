@@ -278,12 +278,13 @@ final class TodoStore: ObservableObject {
 // MARK: - Views
 
 enum ToolPane: String, CaseIterable, Identifiable {
-    case timer, notes, todos
+    case timer, clipboard, notes, todos
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .timer: return "Timer"
+        case .clipboard: return "Clipboard"
         case .notes: return "Notes"
         case .todos: return "To-do"
         }
@@ -292,6 +293,7 @@ enum ToolPane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .timer: return "timer"
+        case .clipboard: return "doc.on.clipboard"
         case .notes: return "note.text"
         case .todos: return "checklist"
         }
@@ -327,6 +329,7 @@ struct ToolsView: View {
             Group {
                 switch pane {
                 case .timer: TimerToolView()
+                case .clipboard: ClipboardToolView()
                 case .notes: NotesToolView()
                 case .todos: TodosToolView()
                 }
