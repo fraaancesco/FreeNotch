@@ -2,17 +2,45 @@ import AppKit
 import Combine
 import SwiftUI
 
+enum NotchTab: String, CaseIterable, Identifiable {
+    case home, shelf, agents, tools
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .shelf: return "Mensola"
+        case .agents: return "Agenti"
+        case .tools: return "Strumenti"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: return "house.fill"
+        case .shelf: return "tray.full.fill"
+        case .agents: return "sparkles"
+        case .tools: return "square.grid.2x2.fill"
+        }
+    }
+}
+
+enum LiveKind { case music, timer }
+
 @MainActor
 final class NotchViewModel: ObservableObject {
     @Published var isOpen = false
-    @Published var live = false
+    @Published var live: LiveKind?
     @Published var notchSize = CGSize(width: 185, height: 32)
     @Published var hasPhysicalNotch = true
+    @Published var tab: NotchTab = NotchTab(rawValue: UserDefaults.standard.string(forKey: "tab") ?? "") ?? .home {
+        didSet { UserDefaults.standard.set(tab.rawValue, forKey: "tab") }
+    }
 
-    let openSize = CGSize(width: 640, height: 200)
+    let openSize = CGSize(width: 680, height: 260)
 
     var closedSize: CGSize {
-        live ? CGSize(width: notchSize.width + 84, height: notchSize.height) : notchSize
+        live != nil ? CGSize(width: notchSize.width + 110, height: notchSize.height) : notchSize
     }
     var currentSize: CGSize { isOpen ? openSize : closedSize }
     var topRadius: CGFloat { isOpen ? 14 : 6 }
@@ -29,11 +57,17 @@ final class NotchController {
     let vm = NotchViewModel()
     let nowPlaying = NowPlaying()
     let shelf = ShelfStore()
+    let usage = UsageManager()
+    let costs = CostScanner()
+    let timers = TimerStore()
+    let todos = TodoStore()
+    let shortcuts = ShortcutsStore()
 
     private let panel: NotchPanel
     private var timer: Timer?
     private var closeWork: DispatchWorkItem?
     private var screenFrame: NSRect = .zero
+    private var clickMonitor: Any?
     private var bag = Set<AnyCancellable>()
 
     init() {
@@ -52,16 +86,22 @@ final class NotchController {
             .environmentObject(vm)
             .environmentObject(nowPlaying)
             .environmentObject(shelf)
+            .environmentObject(usage)
+            .environmentObject(costs)
+            .environmentObject(timers)
+            .environmentObject(todos)
+            .environmentObject(shortcuts)
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
         panel.contentView = host
 
-        nowPlaying.$isPlaying
-            .removeDuplicates()
+        Publishers.CombineLatest(nowPlaying.$isPlaying.removeDuplicates(), timers.$isRunning.removeDuplicates())
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] playing in
+            .sink { [weak self] playing, timing in
                 MainActor.assumeIsolated {
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { self?.vm.live = playing }
+                    let kind: LiveKind? = timing ? .timer : (playing ? .music : nil)
+                    guard let self, self.vm.live != kind else { return }
+                    withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { self.vm.live = kind }
                 }
             }
             .store(in: &bag)
@@ -73,6 +113,10 @@ final class NotchController {
         nowPlaying.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
+        }
+        // A click outside the open panel closes it, even while a text field has focus.
+        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.outsideClick() }
         }
     }
 
@@ -91,7 +135,12 @@ final class NotchController {
         screenFrame = f
         let w = vm.openSize.width + 80
         let h = vm.openSize.height + 40
-        panel.setFrame(NSRect(x: f.midX - w / 2, y: f.maxY - h, width: w, height: h), display: true)
+        panel.setFrame(NSRect(x: f.midX - w / 2, y: f.maxY - h, width: w, height: h), display: false)
+    }
+
+    func refreshAgents() {
+        usage.refreshAll()
+        costs.rescan()
     }
 
     private var closedRect: NSRect {
@@ -106,6 +155,10 @@ final class NotchController {
                       width: s.width + 28, height: s.height + 12)
     }
 
+    private var isEditingText: Bool {
+        panel.isKeyWindow && panel.firstResponder is NSTextView
+    }
+
     private func tick() {
         let mouse = NSEvent.mouseLocation
         let inside = (vm.isOpen ? openRect : closedRect).contains(mouse)
@@ -115,8 +168,8 @@ final class NotchController {
             closeWork?.cancel()
             closeWork = nil
             if !vm.isOpen { setOpen(true) }
-        } else if vm.isOpen, closeWork == nil, !buttonDown {
-            // Keeps the panel open while a drag from the shelf is still in progress.
+        } else if vm.isOpen, closeWork == nil, !buttonDown, !isEditingText {
+            // Stays open while a drag is in progress or text is being typed.
             let work = DispatchWorkItem { [weak self] in
                 MainActor.assumeIsolated {
                     self?.closeWork = nil
@@ -131,15 +184,28 @@ final class NotchController {
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
     }
 
+    private func outsideClick() {
+        guard vm.isOpen, !openRect.contains(NSEvent.mouseLocation) else { return }
+        closeWork?.cancel()
+        closeWork = nil
+        setOpen(false)
+    }
+
     private func setOpen(_ open: Bool) {
         guard vm.isOpen != open else { return }
         if open {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            // Opened by dragging something onto the notch: go straight to the shelf.
+            if NSEvent.pressedMouseButtons != 0 { vm.tab = .shelf }
             nowPlaying.refresh()
+            usage.refreshIfStale()
         }
         let anim: Animation = open ? .spring(response: 0.38, dampingFraction: 0.78)
                                    : .spring(response: 0.32, dampingFraction: 0.92)
         withAnimation(anim) { vm.isOpen = open }
-        if !open, panel.isKeyWindow { panel.resignKey() }
+        if !open {
+            panel.makeFirstResponder(nil)
+            if panel.isKeyWindow { panel.resignKey() }
+        }
     }
 }
