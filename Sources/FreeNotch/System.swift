@@ -124,6 +124,8 @@ final class ThermalReader {
     private var copyProperty: PropFn?
     private var copyEvent: EventFn?
     private var floatValue: FloatFn?
+    private enum Kind { case soc, ssd, battery }
+    private var sensors: [(AnyObject, Kind)]?
 
     init() {
         guard let h = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW),
@@ -143,24 +145,39 @@ final class ThermalReader {
     }
 
     func read() -> (soc: Double?, ssd: Double?, battery: Double?) {
-        guard let client, let copyServices, let copyProperty, let copyEvent, let floatValue,
-              let list = copyServices(client)?.takeRetainedValue() as? [AnyObject] else { return (nil, nil, nil) }
+        guard let copyEvent, let floatValue, let sensors = sensorList() else { return (nil, nil, nil) }
         var soc: Double?, ssd: Double?, battery: Double?
-        for service in list {
-            guard let name = copyProperty(service, "Product" as CFString)?.takeRetainedValue() as? String,
-                  let event = copyEvent(service, kTemperature, 0, 0)?.takeRetainedValue() else { continue }
+        for (service, kind) in sensors {
+            guard let event = copyEvent(service, kTemperature, 0, 0)?.takeRetainedValue() else { continue }
             let value = floatValue(event, Int32(kTemperature << 16))
             guard value > 0, value < 130 else { continue }
-            let lower = name.lowercased()
-            if lower.contains("tdie") || lower.contains("tp") && lower.contains("soc") {
-                soc = max(soc ?? 0, value)
-            } else if lower.contains("nand") {
-                ssd = max(ssd ?? 0, value)
-            } else if lower.contains("battery") {
-                battery = max(battery ?? 0, value)
+            switch kind {
+            case .soc: soc = max(soc ?? 0, value)
+            case .ssd: ssd = max(ssd ?? 0, value)
+            case .battery: battery = max(battery ?? 0, value)
             }
         }
         return (soc, ssd, battery)
+    }
+
+    private func sensorList() -> [(AnyObject, Kind)]? {
+        if let sensors { return sensors }
+        guard let client, let copyServices, let copyProperty,
+              let list = copyServices(client)?.takeRetainedValue() as? [AnyObject] else { return nil }
+        var out: [(AnyObject, Kind)] = []
+        for service in list {
+            guard let name = copyProperty(service, "Product" as CFString)?.takeRetainedValue() as? String else { continue }
+            let lower = name.lowercased()
+            if lower.contains("tdie") || lower.contains("tp") && lower.contains("soc") {
+                out.append((service, .soc))
+            } else if lower.contains("nand") {
+                out.append((service, .ssd))
+            } else if lower.contains("battery") {
+                out.append((service, .battery))
+            }
+        }
+        sensors = out
+        return out
     }
 }
 

@@ -60,14 +60,6 @@ final class UsageManager: ObservableObject {
     @Published private(set) var claude = ProviderUsage()
     @Published private(set) var codex = ProviderUsage()
     private var lastAttempt: Date?
-    private var timer: Timer?
-
-    init() {
-        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshAll() }
-        }
-        refreshAll()
-    }
 
     func refreshIfStale() {
         guard let lastAttempt, Date().timeIntervalSince(lastAttempt) < 120 else { refreshAll(); return }
@@ -258,17 +250,19 @@ final class CostScanner: ObservableObject {
     @Published private(set) var scanning = false
     private var prices = CostEngine.fallbackPrices
     private var lastScan: Date?
-
-    init() {
-        loadRemotePrices()
-    }
+    private var pricesRequested = false
+    private var pendingRescan = false
 
     func rescanIfStale() {
         guard let lastScan, Date().timeIntervalSince(lastScan) < 60 else { rescan(); return }
     }
 
     func rescan() {
-        guard !scanning else { return }
+        if !pricesRequested {
+            pricesRequested = true
+            loadRemotePrices()
+        }
+        guard !scanning else { pendingRescan = true; return }
         scanning = true
         lastScan = Date()
         let prices = prices
@@ -276,6 +270,7 @@ final class CostScanner: ObservableObject {
             let result = await Task.detached(priority: .utility) { CostEngine.scan(prices: prices) }.value
             summary = result
             scanning = false
+            if pendingRescan { pendingRescan = false; rescan() }
         }
     }
 
@@ -287,7 +282,7 @@ final class CostScanner: ObservableObject {
             let remote = await Task.detached(priority: .utility) { CostEngine.parseModelsDev(data) }.value
             guard !remote.isEmpty else { return }
             prices.merge(remote) { _, new in new }
-            if lastScan != nil { lastScan = nil; rescan() }
+            rescan()
         }
     }
 }

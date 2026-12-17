@@ -31,9 +31,12 @@ final class ClipboardStore: ObservableObject {
            let saved = try? JSONDecoder().decode([ClipItem].self, from: data) {
             items = saved
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     func copy(_ item: ClipItem) {
@@ -67,7 +70,7 @@ final class ClipboardStore: ObservableObject {
         save()
     }
 
-    private func poll() {
+    func poll() {
         guard pasteboard.changeCount != changeCount else { return }
         changeCount = pasteboard.changeCount
         let types = Set((pasteboard.types ?? []).map(\.rawValue))

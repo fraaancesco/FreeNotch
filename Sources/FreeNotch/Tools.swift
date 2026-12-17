@@ -133,9 +133,13 @@ final class TimerStore: ObservableObject {
         if countsDown, stored <= 0 { stored = total }
         anchor = Date()
         isRunning = true
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+        guard countsDown else { return }
+        let t = Timer(fire: Date().addingTimeInterval(stored), interval: 0, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
+        t.tolerance = 0.05
+        RunLoop.main.add(t, forMode: .common)
+        ticker = t
     }
 
     func pause() {
@@ -375,7 +379,7 @@ struct TimerRing: View {
     @EnvironmentObject var timers: TimerStore
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
+        TimelineView(.animation(minimumInterval: 0.25, paused: !timers.isRunning)) { ctx in
             let f = timers.fraction(at: ctx.date)
             ZStack {
                 Circle().stroke(Color.white.opacity(0.08), lineWidth: 8)

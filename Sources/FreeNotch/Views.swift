@@ -84,7 +84,7 @@ struct NotchRootView: View {
         .frame(width: size.width + tr * 2, height: size.height)
         .clipShape(shape)
         .opacity(vm.hasPhysicalNotch || vm.isOpen || vm.live != nil ? 1 : 0)
-        .shadow(color: .black.opacity(vm.isOpen ? 0.45 : 0), radius: 14, y: 6)
+        .shadow(color: .black.opacity(vm.isOpen ? 0.45 : 0), radius: vm.isOpen ? 14 : 0, y: vm.isOpen ? 6 : 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
     }
@@ -183,7 +183,7 @@ struct LiveActivityView: View {
             case .timer:
                 Image(systemName: timers.symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(timers.tint)
                 Spacer()
-                TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
+                TimelineView(.animation(minimumInterval: 0.5, paused: !timers.isRunning)) { ctx in
                     Text(timers.display(at: ctx.date))
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(timers.tint)
@@ -223,23 +223,24 @@ struct ArtworkView: View {
     }
 }
 
+/// Equalizer bars at 12 fps. A repeatForever animation would redraw at the display rate (up to 120 Hz).
 struct AudioBars: View {
-    @State private var animate = false
-    private let low: [CGFloat] = [4, 10, 5, 8]
-    private let high: [CGFloat] = [13, 5, 14, 9]
-    private let speed: [Double] = [0.45, 0.35, 0.5, 0.4]
+    private let speed: [Double] = [5.1, 7.3, 4.2, 6.4]
+    private let phase: [Double] = [0, 1.7, 3.1, 4.6]
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { i in
-                Capsule()
-                    .fill(Color.white)
-                    .frame(width: 3, height: animate ? high[i] : low[i])
-                    .animation(.easeInOut(duration: speed[i]).repeatForever(autoreverses: true), value: animate)
+        TimelineView(.animation(minimumInterval: 1.0 / 12.0)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 2) {
+                ForEach(0..<4, id: \.self) { i in
+                    Capsule()
+                        .fill(Color.white)
+                        .frame(width: 3, height: 4 + 10 * abs(sin(t * speed[i] / 2 + phase[i])))
+                }
             }
+            .frame(height: 14)
         }
-        .frame(height: 14)
-        .onAppear { animate = true }
+        .accessibilityHidden(true)
     }
 }
 
@@ -294,7 +295,7 @@ struct ProgressBar: View {
     @EnvironmentObject var np: NowPlaying
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+        TimelineView(.animation(minimumInterval: 0.5, paused: !np.isPlaying)) { context in
             let duration = np.track?.duration ?? 0
             let elapsed = np.isPlaying ? context.date.timeIntervalSince(np.stamp) : 0
             let position = min(duration, (np.track?.position ?? 0) + elapsed)

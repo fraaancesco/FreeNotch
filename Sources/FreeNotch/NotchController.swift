@@ -65,7 +65,8 @@ final class NotchController {
     let system = SystemMonitor()
 
     private let panel: NotchPanel
-    private var timer: Timer?
+    private var dragTimer: Timer?
+    private var monitors: [Any] = []
     private var closeWork: DispatchWorkItem?
     private var screenFrame: NSRect = .zero
     private var clickMonitor: Any?
@@ -113,12 +114,22 @@ final class NotchController {
         reposition()
         panel.orderFrontRegardless()
         nowPlaying.start()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        panel.acceptsMouseMovedEvents = true
+        // Hover is event-driven: no work at all while the mouse is still.
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
-        }
+        }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.tick() }
+            return event
+        }) { monitors.append(m) }
         // A click outside the open panel closes it, even while a text field has focus.
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.outsideClick() }
+            MainActor.assumeIsolated {
+                self?.outsideClick()
+                self?.watchDrag()
+            }
         }
     }
 
@@ -186,6 +197,25 @@ final class NotchController {
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
     }
 
+    /// Drag sessions from other apps (files from Finder) don't always emit dragged events,
+    /// so a short-lived timer follows the mouse only while a button is held down.
+    private func watchDrag() {
+        guard dragTimer == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 20.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.tick()
+                if NSEvent.pressedMouseButtons == 0 {
+                    self.dragTimer?.invalidate()
+                    self.dragTimer = nil
+                }
+            }
+        }
+        t.tolerance = 0.02
+        RunLoop.main.add(t, forMode: .common)
+        dragTimer = t
+    }
+
     private func outsideClick() {
         guard vm.isOpen, !openRect.contains(NSEvent.mouseLocation) else { return }
         closeWork?.cancel()
@@ -200,7 +230,7 @@ final class NotchController {
             // Opened by dragging something onto the notch: go straight to the shelf.
             if NSEvent.pressedMouseButtons != 0 { vm.tab = .shelf }
             nowPlaying.refresh()
-            usage.refreshIfStale()
+            clipboard.poll()
         }
         let anim: Animation = open ? .spring(response: 0.38, dampingFraction: 0.78)
                                    : .spring(response: 0.32, dampingFraction: 0.92)
