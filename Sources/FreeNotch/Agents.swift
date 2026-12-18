@@ -27,7 +27,7 @@ struct ProviderUsage: Equatable {
 enum FetchResult: Sendable {
     case ok([UsageWindow], plan: String?)
     case disconnected(String)
-    case failed(String)
+    case failed(String, retryAfter: TimeInterval? = nil)
 }
 
 enum AgentDates {
@@ -59,30 +59,64 @@ enum AgentDates {
 final class UsageManager: ObservableObject {
     @Published private(set) var claude = ProviderUsage()
     @Published private(set) var codex = ProviderUsage()
-    private var lastAttempt: Date?
+    private var lastAttempt: [AgentProvider: Date] = [:]
+    private var retryAt: [AgentProvider: Date] = [:]
+    private var inFlight: Set<AgentProvider> = []
+    private var timer: Timer?
+    private static let staleAfter: TimeInterval = 60
+
+    /// Polls while the Agents tab is on screen.
+    func startPolling() {
+        refreshIfStale()
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshIfStale() }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    func stopPolling() {
+        timer?.invalidate()
+        timer = nil
+    }
 
     func refreshIfStale() {
-        guard let lastAttempt, Date().timeIntervalSince(lastAttempt) < 120 else { refreshAll(); return }
+        for p in [AgentProvider.claude, .codex] {
+            if let last = lastAttempt[p], Date().timeIntervalSince(last) < Self.staleAfter { continue }
+            refresh(p)
+        }
     }
 
     func refreshAll() {
-        lastAttempt = Date()
-        if claude.windows.isEmpty { claude.status = .loading }
-        if codex.windows.isEmpty { codex.status = .loading }
+        refresh(.claude)
+        refresh(.codex)
+    }
+
+    private static func keyPath(_ p: AgentProvider) -> ReferenceWritableKeyPath<UsageManager, ProviderUsage> {
+        p == .claude ? \.claude : \.codex
+    }
+
+    private func refresh(_ p: AgentProvider) {
+        guard !inFlight.contains(p) else { return }
+        if let until = retryAt[p], until > Date() { return }
+        inFlight.insert(p)
+        lastAttempt[p] = Date()
+        let keyPath = Self.keyPath(p)
+        if self[keyPath: keyPath].windows.isEmpty { self[keyPath: keyPath].status = .loading }
         Task {
-            let result = await UsageFetcher.fetchClaude()
-            apply(result, to: \.claude)
-        }
-        Task {
-            let result = await UsageFetcher.fetchCodex()
-            apply(result, to: \.codex)
+            let result = p == .claude ? await UsageFetcher.fetchClaude() : await UsageFetcher.fetchCodex()
+            inFlight.remove(p)
+            apply(result, to: p)
         }
     }
 
-    private func apply(_ result: FetchResult, to keyPath: ReferenceWritableKeyPath<UsageManager, ProviderUsage>) {
+    private func apply(_ result: FetchResult, to p: AgentProvider) {
+        let keyPath = Self.keyPath(p)
         var usage = self[keyPath: keyPath]
         switch result {
         case let .ok(windows, plan):
+            retryAt[p] = nil
             usage.windows = windows
             usage.plan = plan
             usage.status = .ok
@@ -90,7 +124,8 @@ final class UsageManager: ObservableObject {
             usage.windows = []
             usage.plan = nil
             usage.status = .disconnected(message)
-        case let .failed(message):
+        case let .failed(message, retryAfter):
+            retryAt[p] = retryAfter.map { Date().addingTimeInterval($0) }
             usage.status = .failed(message)
         }
         self[keyPath: keyPath] = usage
@@ -103,12 +138,12 @@ enum UsageFetcher {
             return .disconnected("Open Claude Code in a terminal and sign in.")
         }
         guard let url = URL(string: "https://api.anthropic.com/api/oauth/usage") else { return .failed("Invalid URL") }
-        let (code, obj) = await get(url, headers: [
+        let (code, obj, retryAfter) = await get(url, headers: [
             "Authorization": "Bearer \(credentials.token)",
             "anthropic-beta": "oauth-2025-04-20",
             "User-Agent": "claude-code/2.1.0",
         ])
-        guard code == 200, let obj else { return failure(code, app: "Claude Code") }
+        guard code == 200, let obj else { return failure(code, app: "Claude Code", retryAfter: retryAfter) }
 
         var windows: [UsageWindow] = []
         func append(_ key: String, _ label: String) {
@@ -152,8 +187,8 @@ enum UsageFetcher {
         if let account = (tokens["account_id"] as? String) ?? (obj["account_id"] as? String) {
             headers["ChatGPT-Account-Id"] = account
         }
-        let (code, response) = await get(url, headers: headers)
-        guard code == 200, let response else { return failure(code, app: "Codex") }
+        let (code, response, retryAfter) = await get(url, headers: headers)
+        guard code == 200, let response else { return failure(code, app: "Codex", retryAfter: retryAfter) }
 
         let rate = (response["rate_limit"] as? [String: Any]) ?? (response["rate_limits"] as? [String: Any])
         var windows: [UsageWindow] = []
@@ -171,22 +206,22 @@ enum UsageFetcher {
         return .ok(windows, plan: response["plan_type"] as? String)
     }
 
-    private static func failure(_ code: Int, app: String) -> FetchResult {
+    private static func failure(_ code: Int, app: String, retryAfter: TimeInterval?) -> FetchResult {
         switch code {
         case -1: return .failed("Network unreachable.")
         case 401, 403: return .failed("Token rejected: open \(app) to renew it.")
-        case 429: return .failed("Too many requests, will retry later.")
+        case 429: return .failed("Rate limited, retrying automatically.", retryAfter: max(retryAfter ?? 60, 30))
         default: return .failed("Server error (HTTP \(code)).")
         }
     }
 
-    private static func get(_ url: URL, headers: [String: String]) async -> (Int, [String: Any]?) {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+    private static func get(_ url: URL, headers: [String: String]) async -> (Int, [String: Any]?, TimeInterval?) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (-1, nil) }
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        return (code, (try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (-1, nil, nil) }
+        let http = response as? HTTPURLResponse
+        let retryAfter = http?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+        return (http?.statusCode ?? 0, (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], retryAfter)
     }
 
     /// Keychain through /usr/bin/security (no ACL prompt), then ~/.claude/.credentials.json.
@@ -499,9 +534,10 @@ struct AgentsView: View {
                 .frame(width: 240)
         }
         .onAppear {
-            usage.refreshIfStale()
+            usage.startPolling()
             costs.rescanIfStale()
         }
+        .onDisappear { usage.stopPolling() }
     }
 }
 
@@ -682,7 +718,7 @@ extension UsageManager {
     func demo(claude: ProviderUsage, codex: ProviderUsage) {
         self.claude = claude
         self.codex = codex
-        lastAttempt = Date()
+        lastAttempt = [.claude: Date(), .codex: Date()]
     }
 }
 
